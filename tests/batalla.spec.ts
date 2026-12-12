@@ -1,5 +1,29 @@
 import { test, expect } from '@playwright/test';
 import { demoWav } from '../src/lib/audio';
+test('importa diez canciones con metadatos y conserva la portada tras recargar', async ({ page }) => {
+  await page.goto('/#canciones');
+  const tracks = Array.from({ length: 10 }, (_, i) => ({
+    name: `Canto ${i + 1} - Mi Banda.mp3`, mimeType: 'audio/mpeg', buffer: Buffer.from('ID3')
+  }));
+  const cover = { name: 'CANTO 9 - MI BANDA.PNG', mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1kAAAAASUVORK5CYII=', 'base64') };
+  await page.getByLabel('Seleccionar audios y portadas').setInputFiles([...tracks, cover]);
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('10 canciones · 1 con portada');
+  await dialog.getByLabel('Ronda para este lote').selectOption('1');
+  await dialog.getByRole('button', { name: 'Importar 10 canciones' }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.reload();
+  const row = page.locator('.song-table-row').filter({ hasText: 'Canto 9' });
+  await expect(row).toContainText('Mi Banda');
+  await expect(row).toContainText('NEXT LEVEL');
+  await row.getByLabel('Editar Canto 9').click();
+  await expect(dialog.getByLabel('Título de la canción')).toHaveValue('Canto 9');
+  await expect(dialog.getByRole('img', { name: 'Revelación' })).toHaveJSProperty('naturalWidth', 1);
+  await dialog.getByRole('button', { name: 'Cancelar' }).click();
+  await page.getByLabel('Seleccionar audios y portadas').setInputFiles(tracks);
+  await expect(dialog.getByRole('button', { name: 'Importar 0 canciones' })).toBeDisabled();
+});
 test('proyección privada, audio del host, puntos y recuperación', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Iniciar batalla' }).click();
@@ -31,6 +55,7 @@ test('carga, guarda y reproduce un WAV real desde IndexedDB', async ({ page }) =
   await page.goto('/#canciones');
   await page.locator('input[type=file]').first().setInputFiles({ name: 'Ensayo.wav', mimeType: 'audio/wav', buffer: Buffer.from(await demoWav(1).arrayBuffer()) });
   const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Importar 1 canción' }).click();
   await dialog.getByLabel('Inicio del fragmento').fill('1');
   await dialog.getByLabel('Duración del fragmento').fill('2');
   await dialog.getByRole('button', { name: 'Guardar canción' }).click();

@@ -22,6 +22,14 @@ Abre la dirección que imprime Vite. La demo incluye las cuatro tribus, nueve me
 5. Conecta el proyector como pantalla extendida. Pulsa **Abrir pantalla**, mueve esa ventana al proyector y haz doble clic para ponerla a pantalla completa. Comprueba la salida de audio de la laptop.
 6. Guarda un respaldo con **Exportar evento**. El JSON incluye configuración, metadatos y archivos de audio. Al importarlo comienza una partida nueva. Los puntos y el historial de una partida en curso se recuperan al recargar en el navegador original.
 
+## Cargar una carpeta de música
+
+Abre **Banco de canciones → Elegir carpeta** o usa **Seleccionar archivos** para elegir varios audios e imágenes juntos. Para `Somos uno - Tribu.mp3`, utiliza `Somos uno - Tribu.png` o `Somos uno - Tribu.jpg`. La revisión muestra el título, el artista y la portada antes de guardar. Selecciona la ronda del lote y pulsa **Importar**. Puedes usar una carpeta por ronda o cambiar la ronda de cada canción después.
+
+Se admiten audios de hasta 100 MB y portadas de hasta 4 MB. Un audio sin imagen se puede importar. Los títulos y artistas repetidos y las imágenes sueltas se indican en la revisión. Las portadas se almacenan en IndexedDB junto a los audios y se incluyen en **Exportar evento**.
+
+Para jugar solo con tu música, desmarca **Modo demo** en **Configuración → Tu evento** y pulsa **Guardar cambios**.
+
 ## Conducir una ronda
 
 Reproduce el fragmento y elige la tribu que tiene la palabra. Inicia el cronómetro y marca correcta o incorrecta. Si hay un error, elige otra tribu para el rebote. Puedes mostrar una pista, revelar la canción y proyectar el marcador. **Siguiente reto** consume una canción y avanza manualmente. Tras nueve retos aparece el podio. Desde **Clasificación** puedes activar un desempate y volver a mostrar el podio.

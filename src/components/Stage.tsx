@@ -1,3 +1,4 @@
+import { SongCover } from '../components/SongCover';
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AudioLines, Check, CirclePause, Flame, Headphones, Lightbulb, Music2, Sparkles, Trophy, X, Zap } from 'lucide-react';
@@ -28,7 +29,7 @@ export function Stage({ state: s, preview = false }: { state: PublicState; previ
         <h2 style={{ color: team?.color }}>{team?.name || 'Tu tribu'}</h2>
         {s.scene === 'timer' ? <div className={`stage-timer ${remaining <= 3000 ? 'urgent' : ''}`}>{Math.ceil(remaining / 1000).toString().padStart(2, '0')}<span>{remaining === 0 ? '¡TIEMPO!' : 'SEGUNDOS'}</span></div> : s.scene === 'correct' ? <div className="answer-result correct"><Check /> ¡CORRECTO! <strong>+{s.round.points} PTS</strong></div> : s.scene === 'incorrect' ? <div className="answer-result incorrect"><X /> RESPUESTA INCORRECTA</div> : <p>¡Es tu momento de responder!</p>}
       </>}
-      {s.scene === 'reveal' && <><span className="stage-symbol"><Music2 /></span><span className="stage-eyebrow">ESTA ERA LA CANCIÓN</span>{s.answer?.image && <img className="reveal-image" src={s.answer.image} alt="" />}<h2>{s.answer?.title || 'Sin canción seleccionada'}</h2><p>{s.answer?.artist}</p></>}
+      {s.scene === 'reveal' && <><span className="stage-symbol"><Music2 /></span><span className="stage-eyebrow">ESTA ERA LA CANCIÓN</span>{s.answer?.image && <SongCover className="reveal-image" image={s.answer.image} alt="" />}<h2>{s.answer?.title || 'Sin canción seleccionada'}</h2><p>{s.answer?.artist}</p></>}
       {['scoreboard', 'standings'].includes(s.scene) && <><span className="stage-eyebrow">CADA PUNTO CUENTA</span><h2>ASÍ VA LA BATALLA</h2><Scoreboard teams={s.teams} full /></>}
       {isFinal && <><span className="stage-symbol gold"><Trophy /></span><span className="stage-eyebrow">{winners.length > 1 ? '¡TENEMOS UN EMPATE!' : 'LA TRIBU CAMPEONA'}</span><h2 className="winner-name">{winners.map(t => t.name).join(' + ')}</h2><div className="podium">{sorted.slice(0, 3).map((t, i) => <div key={t.id} className={`podium-team place-${i}`} style={{ '--team': t.color } as React.CSSProperties}><img src={t.emblem} alt="" /><strong>{t.name}</strong><span>{t.points} PTS</span><b>{i + 1}</b></div>)}</div><p>{winners.length > 1 ? 'El host puede activar SUDDEN DEATH.' : 'Cuatro equipos, una sola tribu. Uno en Cristo.'}</p></>}
       {s.scene === 'paused' && <><span className="stage-symbol"><CirclePause /></span><span className="stage-eyebrow">RECARGAMOS ENERGÍA</span><h2>HACEMOS UNA PAUSA</h2><p>La batalla vuelve en un momento.</p></>}

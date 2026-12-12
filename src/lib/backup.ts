@@ -16,7 +16,7 @@ export const configSchema = z.object({
 const songSchema = z.object({
   id: z.string().regex(/^[a-zA-Z0-9-]+$/).max(100), title: short.min(1), artist: short, difficulty: z.number().int().min(0).max(3),
   audioId: z.string().max(100), start: z.number().min(0).max(86400), duration: z.number().min(1).max(120),
-  alternative: short, hint: z.string().max(500), image, tiebreak: z.boolean(), demo: z.boolean(),
+  alternative: short, hint: z.string().max(500), image: z.union([image, z.string().regex(/^cover:[a-f0-9-]{36}$/)]), tiebreak: z.boolean(), demo: z.boolean(),
 });
 export const songsSchema = z.array(songSchema).max(500).refine(songs => new Set(songs.map(s => s.id)).size === songs.length, 'Identifiants de canciones duplicados');
 const backupSchema = z.object({ format: z.literal('tribu-event'), version: z.literal(1), config: configSchema, songs: songsSchema,
@@ -30,7 +30,13 @@ export async function exportEvent(config: Config, songs: Song[]) {
     const blob = await getAudio(id); if (!blob) throw new Error('Falta un archivo de audio. Cárgalo antes de exportar.');
     return { id, data: await readDataUrl(blob) };
   }));
-  const url = URL.createObjectURL(new Blob([JSON.stringify({ format: 'tribu-event', version: 1, config, songs, files })], { type: 'application/json' }));
+  const portableSongs = await Promise.all(songs.map(async song => {
+    if (!song.image.startsWith('cover:')) return song;
+    const cover = await getAudio(song.image);
+    if (!cover) throw new Error(`Falta la portada de ${song.title}.`);
+    return { ...song, image: await readDataUrl(cover) };
+  }));
+  const url = URL.createObjectURL(new Blob([JSON.stringify({ format: 'tribu-event', version: 1, config, songs: portableSongs, files })], { type: 'application/json' }));
   const link = document.createElement('a'); link.href = url; link.download = 'tribu-evento.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 3000);
 }
 export async function importEvent(file: File): Promise<State> {
@@ -44,6 +50,14 @@ export async function importEvent(file: File): Promise<State> {
     const [header, base64] = f.data.split(','); const binary = atob(base64);
     return { id: f.id, blob: new Blob([Uint8Array.from(binary, c => c.charCodeAt(0))], { type: header.slice(5, -7) }) };
   });
+  for (const song of songs) {
+    if (song.image.startsWith('cover:')) throw new Error('El respaldo no contiene una portada.');
+    if (!song.image.startsWith('data:')) continue;
+    const [header, base64] = song.image.split(',');
+    const id = 'cover:' + crypto.randomUUID();
+    decoded.push({ id, blob: new Blob([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], { type: header.slice(5, -7) }) });
+    song.image = id;
+  }
   await putAudios(decoded);
   return { version: 1, config, songs, game: freshGame(config), log: [], past: [], future: [] };
 }

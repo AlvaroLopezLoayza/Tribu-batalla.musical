@@ -4,43 +4,60 @@ import { publicState, reducer, remainingTime } from '../domain/engine';
 import type { Action, PublicState, State } from '../domain/types';
 import { spectrum, bandCount } from '../lib/spectrum';
 import { ClipPlayer, playFx } from '../lib/audio';
+import { readSession, writeSession, storageFailure } from '../lib/sessionStore';
 import { configSchema, songsSchema } from '../lib/backup';
 export const HOST_KEY = 'tribu-host-v1', PUBLIC_KEY = 'tribu-public-v1', CHANNEL = 'tribu-live-v1';
-let restoreError = '';
-function restore(): State {
-  try {
-    const raw = localStorage.getItem(HOST_KEY);
-    if (!raw) return initialState();
-    const s: State = JSON.parse(raw);
+async function restore(): Promise<State> {
+    let s = await readSession('host');
+    if (!s) {
+      let raw: string | null = null;
+      try { raw = localStorage.getItem(HOST_KEY); }
+      catch (error) { if (!(error instanceof DOMException && error.name === 'SecurityError')) throw error; }
+      if (!raw) return initialState();
+      s = JSON.parse(raw) as State;
+    }
     if (s.version !== 1 || !configSchema.safeParse(s.config).success || !songsSchema.safeParse(s.songs).success || !s.game || !Array.isArray(s.game.used) || !s.game.clock || !Array.isArray(s.log) || !s.config.teams.every(t => Number.isFinite(s.game.scores[t.id]?.points))) throw new Error();
     s.game.audioPlaying = false;
     if (s.game.clock.deadline !== null && remainingTime(s.game.clock) === 0) s.game.clock = { remaining: 0, deadline: null };
     s.past = Array.isArray(s.past) ? s.past : []; s.future = Array.isArray(s.future) ? s.future : [];
     return s;
-  } catch { restoreError = 'No se pudo recuperar la partida guardada. Se cargó una demo nueva.'; return initialState(); }
+
 }
 interface HostValue {
-  state: State; dispatch: (action: Action) => void; connected: boolean; writable: boolean;
+  saveIssue: string; retrySave: () => void; state: State; dispatch: (action: Action) => void; connected: boolean; writable: boolean;
   notice: string; notify: (message: string) => void; player: ClipPlayer;
   progress: number; play: () => Promise<void>; stop: () => void; openScreen: () => void;
 }
 const HostContext = createContext<HostValue | null>(null);
 export function HostProvider({ children }: { children: ReactNode }) {
-  const [state, rawDispatch] = useReducer(reducer, undefined, restore);
+  const [state, rawDispatch] = useReducer(reducer, undefined, initialState);
   const [connected, setConnected] = useState(false), [writable, setWritable] = useState(false);
-  const [notice, setNotice] = useState(restoreError), [progress, setProgress] = useState(0);
+  const [notice, setNotice] = useState(''), [progress, setProgress] = useState(0);
+  const [saveIssue, setSaveIssue] = useState(''), [retry, setRetry] = useState(0);
+  const [loadError, setLoadError] = useState('');
   const player = useMemo(() => new ClipPlayer(), []);
   const latest = useRef(state); latest.current = state;
   const channel = useRef<BroadcastChannel | null>(null); const lastHeartbeat = useRef(0);
   const notify = useCallback((message: string) => setNotice(message), []);
   useEffect(() => { if (!notice) return; const t = setTimeout(() => setNotice(''), 6500); return () => clearTimeout(t); }, [notice]);
   useEffect(() => {
-    if (!navigator.locks) { setWritable(true); return; }
     const abort = new AbortController(); let release: (() => void) | undefined;
-    navigator.locks.request('tribu-host', { signal: abort.signal }, async () => {
-      rawDispatch({ type: 'IMPORT', state: restore() });
-      setWritable(true); await new Promise<void>(resolve => { release = resolve; });
-    }).catch(() => {});
+    async function hydrate() {
+      try {
+        const saved = await restore();
+        if (abort.signal.aborted) return;
+        rawDispatch({ type: 'IMPORT', state: saved });
+        setWritable(true);
+      } catch {
+        if (!abort.signal.aborted) setLoadError('No se pudo leer la partida guardada. Comprueba los permisos de almacenamiento del sitio y vuelve a intentar.');
+      }
+    }
+    if (navigator.locks) {
+      navigator.locks.request('tribu-host', { signal: abort.signal }, async () => {
+        await hydrate();
+        if (!abort.signal.aborted) await new Promise<void>(resolve => { release = resolve; });
+      }).catch(() => {});
+    } else void hydrate();
     return () => { abort.abort(); release?.(); };
   }, []);
   const dispatch = useCallback((action: Action) => {
@@ -79,7 +96,8 @@ export function HostProvider({ children }: { children: ReactNode }) {
         if (e.data?.type === 'REQUEST_STATE') bc.postMessage({ type: 'STATE', state: publicState(latest.current) });
       };
       const check = setInterval(() => {
-        const ping = Number(localStorage.getItem('tribu-screen-heartbeat')) || 0;
+        let ping = 0;
+        try { ping = Number(localStorage.getItem('tribu-screen-heartbeat')) || 0; } catch { /* heartbeat via channel */ }
         setConnected(Date.now() - Math.max(ping, lastHeartbeat.current) < 6500);
       }, 2000);
       return () => { bc?.close(); channel.current = null; clearInterval(check); };
@@ -88,10 +106,22 @@ export function HostProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!writable) return;
     const output = publicState(state);
-    try { localStorage.setItem(HOST_KEY, JSON.stringify(state)); localStorage.setItem(PUBLIC_KEY, JSON.stringify(output)); }
-    catch { notify('No se pudo guardar la partida. El almacenamiento está lleno o bloqueado. Exporta tu evento.'); }
+    let current = true;
+    void writeSession(state, output).then(() => {
+      if (!current) return;
+      setSaveIssue('');
+      // Retire only our legacy copies, after both IndexedDB records have committed.
+      try {
+        localStorage.removeItem(HOST_KEY);
+        localStorage.removeItem(PUBLIC_KEY);
+        if (!channel.current) localStorage.setItem('tribu-projection-revision', String(output.revision));
+      } catch { /* Optional notification channel. Game data is already durable. */ }
+    }).catch(error => {
+      if (current) setSaveIssue(storageFailure(error) + ' Hay cambios sin guardar. Mantén abierta esta pestaña y exporta tu evento.');
+    });
     channel.current?.postMessage({ type: 'STATE', state: output });
-  }, [state, writable, notify]);
+    return () => { current = false; };
+  }, [state, writable, retry]);
   const play = async () => {
     if (!writable || state.game.scene === 'paused' || state.game.finished) return;
     const song = state.songs.find(s => s.id === state.game.songId);
@@ -104,14 +134,15 @@ export function HostProvider({ children }: { children: ReactNode }) {
     const popup = window.open(`${location.pathname}#pantalla`, 'tribu-pantalla', 'popup,width=1280,height=720');
     if (!popup) notify('El navegador bloqueó la ventana. Permite las ventanas emergentes y vuelve a intentarlo.');
   };
-  return <HostContext.Provider value={{ state, dispatch, connected, writable, notice, notify, player, progress, play,
-    stop: () => player.stop(), openScreen }}>{children}</HostContext.Provider>;
+  if (loadError) return <main className="page-content"><p role="alert">{loadError}</p><button className="btn" onClick={() => location.reload()}>Reintentar</button></main>;
+  return <HostContext.Provider value={{ saveIssue, retrySave: () => setRetry(n => n + 1), state, dispatch, connected, writable, notice, notify, player, progress, play,
+    stop: () => player.stop(), openScreen }}><div key={String(writable)}>{children}</div></HostContext.Provider>;
 }
 export function useHost() { const value = useContext(HostContext); if (!value) throw new Error('HostProvider requerido'); return value; }
 export function usePublicState() {
   const [state, setState] = useState<PublicState>(() => {
     try { const value = JSON.parse(localStorage.getItem(PUBLIC_KEY) || 'null'); if (value?.teams && value?.round) return value; } catch { /* initial state */ }
-    return publicState(initialState());
+    return { ...publicState(initialState()), revision: 0 };
   });
   useEffect(() => {
     const bc = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(CHANNEL) : null;
@@ -123,11 +154,14 @@ export function usePublicState() {
         if (levels === null || (levels instanceof Uint8Array && levels.length === bandCount)) spectrum.publish(levels);
       }
     };
+    let active = true;
+    const refresh = () => { void readSession('public').then(value => { if (active && value) accept(value); }).catch(() => {}); };
+    refresh();
     bc?.postMessage({ type: 'REQUEST_STATE' });
     const heartbeat = () => { bc?.postMessage({ type: 'SCREEN_HEARTBEAT' }); try { localStorage.setItem('tribu-screen-heartbeat', String(Date.now())); } catch { /* BroadcastChannel still works */ } };
-    const storage = (e: StorageEvent) => { if (e.key === PUBLIC_KEY && e.newValue) { try { accept(JSON.parse(e.newValue)); } catch { /* ignore malformed events */ } } };
+    const storage = (e: StorageEvent) => { if (e.key === 'tribu-projection-revision') refresh(); if (e.key === PUBLIC_KEY && e.newValue) { try { accept(JSON.parse(e.newValue)); } catch { /* ignore malformed events */ } } };
     heartbeat(); const interval = setInterval(heartbeat, 2000); window.addEventListener('storage', storage);
-    return () => { clearInterval(interval); bc?.close(); window.removeEventListener('storage', storage); };
+    return () => { active = false; clearInterval(interval); bc?.close(); window.removeEventListener('storage', storage); };
   }, []);
   return state;
 }
