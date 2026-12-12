@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useReducer,
 import { initialState } from '../domain/defaults';
 import { publicState, reducer, remainingTime } from '../domain/engine';
 import type { Action, PublicState, State } from '../domain/types';
+import { spectrum, bandCount } from '../lib/spectrum';
 import { ClipPlayer, playFx } from '../lib/audio';
 import { configSchema, songsSchema } from '../lib/backup';
 export const HOST_KEY = 'tribu-host-v1', PUBLIC_KEY = 'tribu-public-v1', CHANNEL = 'tribu-live-v1';
@@ -58,11 +59,15 @@ export function HostProvider({ children }: { children: ReactNode }) {
     }
   }, [writable, player]);
   useEffect(() => {
+    player.onSpectrum = levels => {
+      spectrum.publish(levels);
+      channel.current?.postMessage({ type: 'SPECTRUM', levels });
+    };
     player.onChange = (playing, p) => {
       if (p >= 0) setProgress(p);
       if (latest.current.game.audioPlaying !== playing) rawDispatch({ type: 'AUDIO', playing });
     };
-    return () => { player.onChange = () => {}; player.stop(); };
+    return () => { player.onChange = () => {}; player.dispose(); player.onSpectrum = undefined; };
   }, [player]);
   useEffect(() => { player.setVolume(state.config.musicVolume); }, [player, state.config.musicVolume]);
   useEffect(() => {
@@ -111,7 +116,13 @@ export function usePublicState() {
   useEffect(() => {
     const bc = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(CHANNEL) : null;
     const accept = (value: PublicState) => setState(previous => value.revision >= previous.revision ? value : previous);
-    if (bc) bc.onmessage = e => { if (e.data?.type === 'STATE') accept(e.data.state); };
+    if (bc) bc.onmessage = e => {
+      if (e.data?.type === 'STATE') accept(e.data.state);
+      if (e.data?.type === 'SPECTRUM') {
+        const levels = e.data.levels;
+        if (levels === null || (levels instanceof Uint8Array && levels.length === bandCount)) spectrum.publish(levels);
+      }
+    };
     bc?.postMessage({ type: 'REQUEST_STATE' });
     const heartbeat = () => { bc?.postMessage({ type: 'SCREEN_HEARTBEAT' }); try { localStorage.setItem('tribu-screen-heartbeat', String(Date.now())); } catch { /* BroadcastChannel still works */ } };
     const storage = (e: StorageEvent) => { if (e.key === PUBLIC_KEY && e.newValue) { try { accept(JSON.parse(e.newValue)); } catch { /* ignore malformed events */ } } };

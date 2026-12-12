@@ -26,7 +26,7 @@ Abre la dirección que imprime Vite. La demo incluye las cuatro tribus, nueve me
 
 Reproduce el fragmento y elige la tribu que tiene la palabra. Inicia el cronómetro y marca correcta o incorrecta. Si hay un error, elige otra tribu para el rebote. Puedes mostrar una pista, revelar la canción y proyectar el marcador. **Siguiente reto** consume una canción y avanza manualmente. Tras nueve retos aparece el podio. Desde **Clasificación** puedes activar un desempate y volver a mostrar el podio.
 
-**Pausa de emergencia** detiene la música y congela el cronómetro. Al reanudar, el host decide cuándo volver a lanzar el reloj o el audio. **Historial de acciones** permite deshacer y rehacer. **Ajustar puntos** sirve para corregir un puntaje sin modificar los aciertos.
+**Pausa de emergencia** detiene la música y congela el cronómetro. Al reanudar, el host decide cuándo volver a lanzar el reloj o el audio. **Historial de acciones** permite deshacer y rehacer. En **Control de respuesta**, pulsa la tribu o su número y luego **Correcta** para sumar el valor de la ronda. Para una corrección manual usa + o − en la tarjeta del equipo. Puedes cambiar el importe en **Ajuste manual (pts)**. Estas correcciones conservan el número de aciertos. El visualizador del reproductor y de la proyección muestra las frecuencias del fragmento que suena.
 
 Los atajos están en **Guía del host**. Espacio controla el fragmento, 1 a 4 seleccionan la tribu, T inicia el reloj, C y X califican la respuesta, R la revela, Z deshace y Esc activa o termina la pausa.
 

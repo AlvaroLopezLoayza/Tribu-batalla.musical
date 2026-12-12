@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react';
+import { spectrum } from '../lib/spectrum';
 import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { X, AudioLines } from 'lucide-react';
 export function Button({ children, variant = 'secondary', className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'ghost' | 'danger' }) {
@@ -17,7 +19,10 @@ export function Brand({ small = false }: { small?: boolean }) {
   return <div className={`brand ${small ? 'small' : ''}`}><span className="brand-mark"><AudioLines /></span><div><strong>TRIBU<span>®</span></strong><small>BATALLA MUSICAL</small></div></div>;
 }
 export function Waveform({ playing = false, compact = false }: { playing?: boolean; compact?: boolean }) {
-  return <div className={`waveform ${playing ? 'playing' : ''} ${compact ? 'compact' : ''}`} aria-hidden="true">{Array.from({ length: compact ? 27 : 65 }, (_, i) => <i key={i} style={{ height: `${12 + (Math.sin(i * 1.7) * 0.5 + 0.5) * (Math.sin(i * 0.15) * 0.5 + 0.5) * 85}%`, animationDelay: `${i * -0.05}s` }} />)}</div>;
+  const levels = useSyncExternalStore(spectrum.subscribe, spectrum.snapshot);
+  return <div className={`waveform ${compact ? 'compact' : ''}`} aria-hidden="true">
+    {Array.from(levels, (level, i) => <i key={i} style={{ height: `${playing ? Math.max(4, level * 100 / 255) : 4}%` }} />)}
+  </div>;
 }
 export function Tag({ children, className = '' }: { children: ReactNode; className?: string }) { return <span className={`tag ${className}`}>{children}</span>; }
 export const formatTime = (seconds: number) => `${Math.floor(Math.max(0, seconds) / 60).toString().padStart(2, '0')}:${Math.floor(Math.max(0, seconds) % 60).toString().padStart(2, '0')}`;

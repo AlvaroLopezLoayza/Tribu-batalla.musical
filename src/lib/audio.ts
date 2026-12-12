@@ -1,4 +1,5 @@
 import type { Song } from '../domain/types';
+import { bandCount } from './spectrum';
 import { getAudio } from './db';
 export function demoWav(seed: number): Blob {
   const rate = 22050, seconds = 24, count = rate * seconds;
@@ -22,9 +23,53 @@ export class ClipPlayer {
   audio = new Audio();
   private url = ''; private end = 0; private generation = 0; private frame = 0;
   private pausedSong = ''; private currentSong = ''; private tick?: () => void;
+  private context?: AudioContext;
+  private analyser?: AnalyserNode;
+  private meter?: number;
+  onSpectrum?: (levels: Uint8Array | null) => void;
+
+  private async enableAnalysis() {
+    if (!this.onSpectrum || typeof AudioContext === 'undefined') return;
+    try {
+      const context = this.context ??= new AudioContext();
+      if (context.state !== 'running') await context.resume();
+      if (this.analyser) return;
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 2048;
+      analyser.smoothingTimeConstant = 0.55;
+      const source = context.createMediaElementSource(this.audio);
+      source.connect(analyser);
+      analyser.connect(context.destination);
+      this.analyser = analyser;
+    } catch { /* Keep native playback available when analysis is unavailable. */ }
+  }
+  private startMeter() {
+    const analyser = this.analyser;
+    if (!analyser || !this.context || this.meter !== undefined) return;
+    const bins = new Uint8Array(analyser.frequencyBinCount);
+    const binWidth = this.context.sampleRate / analyser.fftSize;
+    const upperHz = Math.min(16000, this.context.sampleRate / 2);
+    const edges = Array.from({ length: bandCount + 1 }, (_, i) =>
+      Math.min(bins.length, Math.floor(40 * (upperHz / 40) ** (i / bandCount) / binWidth)));
+    this.meter = window.setInterval(() => {
+      analyser.getByteFrequencyData(bins);
+      const levels = new Uint8Array(bandCount);
+      for (let band = 0; band < bandCount; band++) {
+        const end = Math.max(edges[band] + 1, edges[band + 1]);
+        for (let bin = edges[band]; bin < end; bin++) levels[band] = Math.max(levels[band], bins[bin]);
+      }
+      this.onSpectrum?.(levels);
+    }, 40);
+  }
+  private clearMeter() {
+    clearInterval(this.meter);
+    this.meter = undefined;
+    this.onSpectrum?.(null);
+  }
+  dispose() { this.stop(); void this.context?.close().catch(() => {}); }
   async resume(song: Song) {
     if (this.pausedSong !== song.id || !this.url) return false;
-    this.pausedSong = ''; await this.audio.play(); this.tick?.(); return true;
+    this.pausedSong = ''; await this.enableAnalysis(); await this.audio.play(); this.startMeter(); this.tick?.(); return true;
   }
   onChange: (playing: boolean, progress: number) => void = () => {};
   constructor() {
@@ -35,6 +80,8 @@ export class ClipPlayer {
   }
   async play(song: Song, volume: number) {
     this.stop(); const generation = this.generation;
+    await this.enableAnalysis();
+    if (generation !== this.generation) return;
     const blob = song.demo ? demoWav(Number(song.id.split('-').at(-1)) || 0) : await getAudio(song.audioId);
     if (generation !== this.generation) return;
     if (!blob) throw new Error('No se encontró el archivo. Vuelve a cargar el audio de esta canción.');
@@ -48,14 +95,16 @@ export class ClipPlayer {
     this.audio.currentTime = song.start; this.end = Math.min(song.start + song.duration, this.audio.duration);
     await this.audio.play();
     if (generation !== this.generation) return;
+    this.startMeter();
     const tick = () => {
       if (this.audio.currentTime >= this.end || this.audio.ended) { this.stop(); return; }
       this.onChange(!this.audio.paused, (this.audio.currentTime - song.start) / (this.end - song.start));
       if (!this.audio.paused) this.frame = requestAnimationFrame(tick);
     }; this.currentSong = song.id; this.tick = tick; tick();
   }
-  pause() { this.pausedSong = this.currentSong; this.audio.pause(); cancelAnimationFrame(this.frame); this.onChange(false, -1); }
+  pause() { this.clearMeter(); this.pausedSong = this.currentSong; this.audio.pause(); cancelAnimationFrame(this.frame); this.onChange(false, -1); }
   stop() {
+    this.clearMeter();
     this.currentSong = ''; this.pausedSong = ''; this.tick = undefined; this.end = 0;
     this.generation++; this.audio.pause(); cancelAnimationFrame(this.frame);
     this.audio.removeAttribute('src'); this.audio.load();
