@@ -1,0 +1,38 @@
+import { test, expect } from '@playwright/test';
+import { demoWav } from '../src/lib/audio';
+test('proyección privada, audio del host, puntos y recuperación', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Iniciar batalla' }).click();
+  const popup = page.waitForEvent('popup');
+  await page.getByRole('button', { name: 'Abrir pantalla', exact: true }).first().click();
+  const screen = await popup;
+  await expect(screen.getByRole('heading', { name: 'WARM UP' })).toBeVisible();
+  await expect(screen.getByText('Un nuevo amanecer')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Reproducir reto' }).click();
+  await expect(screen.getByText('ESCUCHA. RECONOCE. GANA.')).toBeVisible();
+  await page.locator('.team-select').nth(1).click();
+  await page.getByLabel('Iniciar temporizador', { exact: true }).click();
+  await expect(screen.locator('.stage-timer')).toBeVisible();
+  await page.getByRole('button', { name: 'Correcta C', exact: true }).click();
+  await expect(screen.getByText('+100 PTS')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.team-card-score').nth(1)).toContainText('100');
+  await page.getByRole('button', { name: 'Revelar respuesta' }).click();
+  await expect(screen.getByRole('heading', { name: 'Un nuevo amanecer' })).toBeVisible();
+  await screen.reload();
+  await expect(screen.getByRole('heading', { name: 'Un nuevo amanecer' })).toBeVisible();
+});
+test('carga, guarda y reproduce un WAV real desde IndexedDB', async ({ page }) => {
+  await page.goto('/#canciones');
+  await page.locator('input[type=file]').first().setInputFiles({ name: 'Ensayo.wav', mimeType: 'audio/wav', buffer: Buffer.from(await demoWav(1).arrayBuffer()) });
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Inicio del fragmento').fill('1');
+  await dialog.getByLabel('Duración del fragmento').fill('2');
+  await dialog.getByRole('button', { name: 'Guardar canción' }).click();
+  await page.reload();
+  const row = page.locator('.song-table-row').filter({ hasText: 'Ensayo' });
+  await expect(row).toContainText('00:01 → 00:03');
+  await row.getByLabel('Escuchar Ensayo').click();
+  await expect(row.locator('.lucide-square')).toBeVisible();
+  await expect(row.locator('.lucide-play')).toBeVisible({ timeout: 7000 });
+});
